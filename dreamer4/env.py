@@ -160,7 +160,15 @@ class BaseRecordEnvWrapper:
         info_val = obs[1] if isinstance(obs, tuple) and len(obs) == 2 else dict()
 
         self.frames.append(self._extract_image(obs_val))
-        self._append_records(obs=obs_val, info=info_val, reward=0., terminated=False)
+
+        reward, terminated = 0., False
+        num_envs = getattr(self.env, 'num_envs', None)
+        if isinstance(num_envs, (int, np.integer)) and hasattr(self.env, 'single_observation_space'):
+            # Gymnasium vector environments return one reward and flag per environment.
+            reward = np.zeros(num_envs)
+            terminated = np.zeros(num_envs, dtype = bool)
+
+        self._append_records(obs=obs_val, info=info_val, reward=reward, terminated=terminated)
 
         return obs
 
@@ -178,7 +186,10 @@ class BaseRecordEnvWrapper:
             done = False
         elif len(out) == 5:
             obs, reward, terminated, truncated, info = out
-            done = (terminated | truncated) if is_tensor(terminated) else (terminated or truncated)
+            if isinstance(terminated, np.ndarray):
+                done = np.logical_or(terminated, truncated)
+            else:
+                done = (terminated | truncated) if is_tensor(terminated) else (terminated or truncated)
         elif len(out) == 4:
             obs, reward, done, info = out
             terminated = done
