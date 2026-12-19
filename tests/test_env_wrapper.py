@@ -3,6 +3,7 @@ import shutil
 import pytest
 import numpy as np
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 from memmap_replay_buffer import ReplayBuffer
 
@@ -116,6 +117,38 @@ def test_record_env_wrapper(temp_record_dir):
         wrapped.step(np.array(0))
 
     assert (temp_record_dir / "episode_0.mp4").exists()
+
+def test_record_vector_episode(temp_record_dir, monkeypatch):
+    # Only the first environment controls when the recorder saves.
+    obs = np.zeros((2, 3, 16, 16), dtype = np.uint8)
+    rewards = np.array([1., 2.])
+    first = np.array([True, False])
+    second = np.array([False, True])
+    neither = np.array([False, False])
+    env = Mock(num_envs = 2, single_observation_space = object())
+    env.reset.return_value = (obs, {})
+    env.step.side_effect = [
+        (obs, rewards, second, neither, {}),
+        (obs, rewards, neither, first, {}),
+    ]
+
+    save_video = Mock()
+    monkeypatch.setattr('dreamer4.env.imageio.mimwrite', save_video)
+    with RecordToFolderEnvWrapper(
+        env,
+        folder = str(temp_record_dir),
+        rewards = True,
+        terminated = True
+    ) as recorder:
+        recorder.reset()
+        recorder.step([0, 1])
+        save_video.assert_not_called()
+        result = recorder.step([1, 0])
+        assert result[3] is first
+        save_video.assert_called_once()
+
+    np.testing.assert_array_equal(np.load(temp_record_dir / 'episode_0.rewards.npy'), [[0., 0.], rewards, rewards])
+    np.testing.assert_array_equal(np.load(temp_record_dir / 'episode_0.terminated.npy'), [neither, second, neither])
 
 def test_interact_with_env(temp_record_dir):
     env = MockEnv()
